@@ -60,7 +60,7 @@ public sealed partial class MeterManagementQueries(ApplicationDbContext db) : IM
 
     private IQueryable<User> UsersInScope(ReadScope scope)
     {
-        var users = db.Users.AsNoTracking();
+        var users = db.Profiles.AsNoTracking();
         if (scope.ZoneId.HasValue)
             users = users.Where(u => u.ZoneId == scope.ZoneId);
         if (scope.CustomerId.HasValue)

@@ -48,11 +48,11 @@ public sealed partial class AnalyticsQueries
 
     public async Task<UserStatusReportDto> UserStatusAsync(int? year, CancellationToken ct)
     {
-        var years = await db.Users.Select(u => u.JoinedOn.Year).Distinct().OrderByDescending(y => y).ToListAsync(ct);
+        var years = await db.Profiles.Select(u => u.JoinedOn.Year).Distinct().OrderByDescending(y => y).ToListAsync(ct);
         int selected = year ?? years.FirstOrDefault(Today.Year);
         if (selected is < 1900 or > 9998) throw new QueryValidationException("year must fall between 1900 and 9998.");
         var from = new DateOnly(selected, 1, 1);
-        var counts = await db.Users.Where(u => u.JoinedOn >= from && u.JoinedOn < from.AddYears(1))
+        var counts = await db.Profiles.Where(u => u.JoinedOn >= from && u.JoinedOn < from.AddYears(1))
             .GroupBy(u => u.IsActive).Select(g => new { Active = g.Key, Count = g.Count() })
             .ToDictionaryAsync(row => row.Active, row => row.Count, ct);
         return new(selected, counts.GetValueOrDefault(true), counts.GetValueOrDefault(false), years);

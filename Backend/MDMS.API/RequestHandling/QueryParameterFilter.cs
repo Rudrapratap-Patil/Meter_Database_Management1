@@ -14,7 +14,8 @@ public sealed class QueryParameterFilter(IApiDescriptionGroupCollectionProvider 
         if (query.Count == 0) return;
 
         var action = explorer.ApiDescriptionGroups.Items.SelectMany(g => g.Items)
-            .First(a => a.ActionDescriptor.Id == context.ActionDescriptor.Id);
+            .FirstOrDefault(a => a.ActionDescriptor.Id == context.ActionDescriptor.Id);
+        if (action is null) return;
         var accepted = action.ParameterDescriptions.Where(p => p.Source == BindingSource.Query)
             .Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var parameter in query)

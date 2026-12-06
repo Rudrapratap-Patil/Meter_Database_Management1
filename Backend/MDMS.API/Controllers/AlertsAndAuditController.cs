@@ -1,13 +1,16 @@
+using MDMS.Application.Phase2Contracts;
 using MDMS.Application.QueryParameters;
 using MDMS.Application.MeterManagementContracts;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MDMS.API.Controllers;
 
 
-// Controller for handling alerts, notifications, and audit logs related API endpoints.
+// Legacy Phase 1 read-only endpoints preserved under /api/legacy for Enterprise Admin diagnostics.
 [ApiController]
-[Route("api")]
+[Authorize(Roles = MdmsRoles.EnterpriseAdmin)]
+[Route("api/legacy")]
 public sealed class AlertsAndAuditController(IMeterManagementQueries queries) : ControllerBase
 {
     [HttpGet("alerts")]

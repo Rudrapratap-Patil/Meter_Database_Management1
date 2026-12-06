@@ -10,7 +10,7 @@ public sealed partial class AnalyticsQueries
     {
         string period = UsageWindow.ParsePeriod(query.Period, "week", "day", "week", "month", "year");
         UsageWindow.ValidateDate(query.AsOf);
-        var customer = await db.Users.AsNoTracking().Where(u => u.Id == scope.CustomerId && u.Role == "Customer")
+        var customer = await db.Profiles.AsNoTracking().Where(u => u.Id == scope.CustomerId && u.Role == "Customer")
             .Select(u => new { u.Id, u.Name, ZoneId = u.ZoneId!.Value, ZoneName = u.Zone!.Name }).SingleOrDefaultAsync(ct);
         if (customer == null) return null;
 
@@ -40,7 +40,7 @@ public sealed partial class AnalyticsQueries
 
     public async Task<ZoneDashboardDto?> ZoneAsync(ReadScope scope, ChartQuery query, CancellationToken ct)
     {
-        string period = UsageWindow.ParsePeriod(query.Period, "week", "week", "month");
+        string period = UsageWindow.ParsePeriod(query.Period, "week", "day", "week", "month", "year");
         UsageWindow.ValidateDate(query.AsOf);
         var zone = await db.Zones.AsNoTracking().Where(z => z.Id == scope.ZoneId)
             .Select(z => new { z.Id, z.Name }).SingleOrDefaultAsync(ct);
@@ -77,5 +77,15 @@ public sealed partial class AnalyticsQueries
         var recentAlerts = await critical.OrderByDescending(a => a.Timestamp).ThenByDescending(a => a.Id)
             .Take(5).Select(a => new CriticalAlertDto(a.Id, a.ZoneId, a.Zone.Name, a.Message, a.Timestamp)).ToListAsync(ct);
         return new(zones.Count, await db.Meters.CountAsync(ct), criticalCount, from, to, zones, recentAlerts);
+    }
+
+    public async Task<UsageSeriesDto> EnterpriseSeriesAsync(string period, DateOnly? asOf, CancellationToken ct)
+    {
+        string normalized = UsageWindow.ParsePeriod(period, "week", "day", "week", "month", "year");
+        UsageWindow.ValidateDate(asOf);
+        var readings = db.MeterReadings.AsNoTracking();
+        var daily = readings.Where(r => r.Interval == "Daily");
+        DateOnly anchor = asOf ?? await LatestDayAsync(daily, ct);
+        return await SeriesAsync(readings, UsageWindow.Create(normalized, anchor), ct);
     }
 }

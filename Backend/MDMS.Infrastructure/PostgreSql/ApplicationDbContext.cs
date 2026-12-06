@@ -1,12 +1,15 @@
 using MDMS.Domain.Entities;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace MDMS.Infrastructure.PostgreSql;
 
-public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options)
+public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
+    : IdentityDbContext<IdentityUser<int>, IdentityRole<int>, int>(options)
 {
     public DbSet<Zone> Zones => Set<Zone>();
-    public DbSet<User> Users => Set<User>();
+    public DbSet<User> Profiles => Set<User>();
     public DbSet<Meter> Meters => Set<Meter>();
     public DbSet<MeterReading> MeterReadings => Set<MeterReading>();
     public DbSet<Bill> Bills => Set<Bill>();
@@ -17,6 +20,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ZoneSettings> ZoneSettings => Set<ZoneSettings>();
     public DbSet<EnterpriseSettings> EnterpriseSettings => Set<EnterpriseSettings>();
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
+    public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
+    public DbSet<UserInboxNotification> UserInboxNotifications => Set<UserInboxNotification>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -26,6 +31,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        base.OnModelCreating(model);
+
         var zones = model.Entity<Zone>();
         zones.HasIndex(z => z.Name).IsUnique();
         // Reserve the low identifiers for the stable development links.
@@ -35,10 +42,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         users.Property(u => u.Id).HasIdentityOptions(startValue: 10000);
         users.HasAlternateKey(u => new { u.Id, u.Role });
         users.HasIndex(u => u.Email).IsUnique();
+        users.HasIndex(u => u.IdentityUserId).IsUnique();
         users.HasIndex(u => new { u.ZoneId, u.Role });
         users.HasIndex(u => u.ZoneId).IsUnique().HasFilter("\"Role\" = 'ZoneAdmin'");
         users.HasOne(u => u.Zone).WithMany(z => z.Users).HasForeignKey(u => u.ZoneId).OnDelete(DeleteBehavior.Restrict);
-        users.ToTable(t => t.HasCheckConstraint("CK_Users_RoleZone",
+        users.HasOne<IdentityUser<int>>().WithOne().HasForeignKey<User>(u => u.IdentityUserId).OnDelete(DeleteBehavior.Restrict);
+        users.ToTable("Users", t => t.HasCheckConstraint("CK_Users_RoleZone",
             "(\"Role\" = 'EnterpriseAdmin' AND \"ZoneId\" IS NULL) OR (\"Role\" IN ('ZoneAdmin', 'Customer') AND \"ZoneId\" IS NOT NULL)"));
 
         var meters = model.Entity<Meter>();
@@ -99,5 +108,13 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         var enterpriseSettings = model.Entity<EnterpriseSettings>();
         enterpriseSettings.Property(s => s.Id).ValueGeneratedNever();
         enterpriseSettings.ToTable(t => t.HasCheckConstraint("CK_EnterpriseSettings_Singleton", "\"Id\" = 1"));
+
+        var imports = model.Entity<ImportJob>();
+        imports.HasIndex(j => new { j.ZoneId, j.CreatedAtUtc });
+        imports.HasOne(j => j.ImportedByUser).WithMany().HasForeignKey(j => j.ImportedByUserId).OnDelete(DeleteBehavior.Restrict);
+
+        var inbox = model.Entity<UserInboxNotification>();
+        inbox.HasIndex(n => new { n.RecipientId, n.RecipientRole, n.IsRead, n.Timestamp });
+        inbox.HasOne(n => n.Recipient).WithMany().HasForeignKey(n => n.RecipientId).OnDelete(DeleteBehavior.Cascade);
     }
 }

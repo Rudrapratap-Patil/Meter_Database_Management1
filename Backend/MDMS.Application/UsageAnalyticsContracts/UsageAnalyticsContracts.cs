@@ -66,6 +66,7 @@ public interface IAnalyticsQueries
     Task<EndUserDashboardDto?> EndUserAsync(ReadScope scope, ChartQuery query, CancellationToken ct);
     Task<ZoneDashboardDto?> ZoneAsync(ReadScope scope, ChartQuery query, CancellationToken ct);
     Task<EnterpriseDashboardDto> EnterpriseAsync(CancellationToken ct);
+    Task<UsageSeriesDto> EnterpriseSeriesAsync(string period, DateOnly? asOf, CancellationToken ct);
     Task<PagedResult<ReadingDto>?> ReadingsAsync(int meterId, ReadScope scope, ReadingListQuery query, CancellationToken ct);
     Task<UsageComparisonDto?> MeterUsageAsync(int meterId, ReadScope scope, MeterUsageQuery query, CancellationToken ct);
     Task<ZoneReportDto?> ZoneReportAsync(ReadScope scope, ZoneReportQuery query, CancellationToken ct);

@@ -23,7 +23,7 @@ public static class DevelopmentDataSeeder
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // PostgreSQL releases this transaction-scoped lock on commit, rollback or loss of connection.
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(624079191)", ct);
-        if (await db.Zones.AnyAsync(ct) || await db.Users.AnyAsync(ct))
+        if (await db.Zones.AnyAsync(ct) || await db.Profiles.AnyAsync(ct))
             return false;
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -85,7 +85,7 @@ public static class DevelopmentDataSeeder
 
     private static void AddUser(ApplicationDbContext db, User user)
     {
-        db.Users.Add(user);
+        db.Profiles.Add(user);
         db.UserNotificationPreferences.Add(new UserNotificationPreference
         {
             UserId = user.Id, EmailEnabled = true, SmsEnabled = user.Id % 3 == 0

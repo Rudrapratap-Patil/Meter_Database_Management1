@@ -1,14 +1,17 @@
 using System.ComponentModel.DataAnnotations;
+using MDMS.Application.Phase2Contracts;
 using MDMS.Application.UsageAnalyticsContracts;
 using MDMS.Application.QueryParameters;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MDMS.API.Controllers;
 
 
-//Controller for handling usage analytics related API endpoints.
+// Legacy Phase 1 read-only endpoints preserved under /api/legacy for Enterprise Admin diagnostics.
 [ApiController]
-[Route("api")]
+[Authorize(Roles = MdmsRoles.EnterpriseAdmin)]
+[Route("api/legacy")]
 public sealed class UsageAnalyticsController(IAnalyticsQueries analytics) : ControllerBase
 {
     //End user dashboard endpoint
