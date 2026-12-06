@@ -1,0 +1,28 @@
+@{
+ var roleKey = (string?)ViewBag.RoleKey ?? "enterprise";
+ var roleName = roleKey == "end-user" ? "End-user" : roleKey == "zone" ? "Zone Admin" : "Enterprise Admin";
+ var active = (string?)ViewBag.Active ?? "Dashboard";
+ string dashboard = roleKey == "end-user" ? "/user/dashboard" : roleKey == "zone" ? "/zone/dashboard" : "/enterprise/dashboard";
+ var links = roleKey == "end-user"
+   ? new[]{("Dashboard","/user/dashboard"),("Bills & Payments","/user/bills"),("Meter Data","/user/meters"),("Alerts","/user/alerts"),("Profile & Settings","/user/profile")}
+   : roleKey == "zone"
+   ? new[]{("Dashboard","/zone/dashboard"),("Meter Management","/zone/meters"),("User Management","/zone/users"),("Reports & Analytics","/zone/reports"),("Alerts","/zone/alerts"),("Settings","/zone/settings")}
+   : new[]{("Dashboard","/enterprise/dashboard"),("Zone Management","/enterprise/zones"),("Meter Management","/enterprise/meters"),("User & Role Management","/enterprise/users"),("Reports & Analytics","/enterprise/reports"),("Alerts","/enterprise/alerts"),("Audit Logs","/enterprise/audit-logs"),("Settings","/enterprise/settings")};
+}
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>@ViewData["Title"] - MDMS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="~/css/site.css" asp-append-version="true"/><script src="https://cdn.jsdelivr.net/npm/chart.js"></script></head>
+<body><div class="app-shell"><aside class="sidebar" id="sidebar">
+<a class="brand" href="@dashboard"><span class="brand-mark">M</span><span>MDMS<small>Meter intelligence</small></span></a><div class="side-label">WORKSPACE</div>
+<nav class="nav-list">@foreach(var item in links){<a class="nav-link @(active==item.Item1?"active":"")" href="@item.Item2"><span>▦</span>@item.Item1</a>}</nav>
+<div class="side-bottom"><div class="side-label">PREVIEW ROLE</div>
+<a class="role-option @(roleKey=="end-user"?"chosen":"")" href="/user/dashboard">◉ <span>End-user</span></a>
+<a class="role-option @(roleKey=="zone"?"chosen":"")" href="/zone/dashboard">◉ <span>Zone Admin</span></a>
+<a class="role-option @(roleKey=="enterprise"?"chosen":"")" href="/enterprise/dashboard">◉ <span>Enterprise Admin</span></a>
+<div class="sidebar-note">Phase 1 · Read-only preview</div></div></aside>
+<main class="main-area"><header class="topbar"><button class="icon-btn mobile-menu" id="menuToggle" aria-label="Toggle menu">☰</button><div class="breadcrumb">Workspace <span>/</span><b>@active</b></div>
+<div class="top-actions"><span class="api-status"><i></i> Read-only preview</span><button class="icon-btn theme-toggle" id="themeToggle" aria-label="Toggle theme">☼</button><a class="notification-btn" href="@(roleKey=="end-user"?"/user/alerts":roleKey=="zone"?"/zone/alerts":"/enterprise/alerts")">♧<b>8</b></a><a class="avatar" href="/shared/profile?role=@roleKey" title="Profile & Settings">@roleName.Substring(0,1)</a></div></header>
+<section class="content-area">@RenderBody()</section><footer class="footer"><span>MDMS · Meter Data Management System</span><span>Phase 1 · Foundation</span></footer></main></div>
+<script src="~/js/site.js" asp-append-version="true"></script>@await RenderSectionAsync("Scripts", required: false)</body></html>
