@@ -1,7 +1,9 @@
-
-# .NET build artifacts
 **/bin/
 **/obj/
 .vs/
+.vscode/
 *.user
 *.suo
+.env
+appsettings.*.local.json
+**/Properties/ServiceDependencies/
