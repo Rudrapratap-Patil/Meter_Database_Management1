@@ -7,3 +7,6 @@
 .env
 appsettings.*.local.json
 **/Properties/ServiceDependencies/
+.neon
+node_modules/
+.env.local

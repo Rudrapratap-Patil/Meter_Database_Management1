@@ -104,7 +104,8 @@ public sealed partial class Phase2ManagementService(
     {
         var env = config["ASPNETCORE_ENVIRONMENT"] ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
         return string.Equals(env, "Development", StringComparison.OrdinalIgnoreCase)
-            ? config["Development:SeedPassword"] ?? "ChangeMe!2026"
+            ? config["Development:SeedPassword"]
+                ?? throw new InvalidOperationException("Configure Development:SeedPassword.")
             : Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) + "aA1!";
     }
 }

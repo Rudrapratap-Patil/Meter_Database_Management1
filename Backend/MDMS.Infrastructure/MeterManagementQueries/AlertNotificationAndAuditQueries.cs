@@ -18,9 +18,9 @@ public sealed partial class MeterManagementQueries
         var severity = Allowed(query.Severity, "severity", "Info", "Warning", "Critical");
         if (severity != null)
             alerts = alerts.Where(a => a.Severity == severity);
-        var status = Allowed(query.Status, "status", "Pending", "Resolved");
-        if (status != null)
-            alerts = alerts.Where(a => a.Status == status);
+        var status = Allowed(query.Status, "status", "Pending", "Open", "Acknowledged", "Resolved");
+        if (status == "Open") alerts = alerts.Where(a => a.Status == "Open" || a.Status == "Pending");
+        else if (status != null) alerts = alerts.Where(a => a.Status == status);
         if (SearchTerm(query) is string term)
             alerts = alerts.Where(a => a.Message.ToLower().Contains(term) || a.Type.ToLower().Contains(term));
         var ordered = Allowed(query.Sort, "sort", "timestamp", "id", "severity", "status") switch
@@ -31,7 +31,8 @@ public sealed partial class MeterManagementQueries
             _ => Order(alerts, a => a.Timestamp, query.Descending)
         };
         return ordered.ThenBy(a => a.Id).Select(a =>
-            new AlertDto(a.Id, a.ZoneId, a.Zone.Name, a.Type, a.Severity, a.Status, a.Message, a.Timestamp))
+            new AlertDto(a.Id, a.ZoneId, a.Zone.Name, a.Type, a.Severity, a.Status, a.Message, a.Timestamp,
+                a.MeterId, a.Rule, a.ChangedByUserId, a.ChangedAtUtc, a.Note))
             .ToPageAsync(query, ct);
     }
 

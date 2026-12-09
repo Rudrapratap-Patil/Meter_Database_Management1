@@ -89,7 +89,7 @@ public sealed partial class Phase2ManagementService
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        int sentCount = 0;
+        var accountsForSetupEmail = new List<IdentityUser<int>>();
         foreach (var item in parsed)
         {
             var account = new IdentityUser<int>
@@ -108,7 +108,15 @@ public sealed partial class Phase2ManagementService
                     result.Errors.Select(e => e.Description).ToList());
             }
 
-            await identity.AddToRoleAsync(account, MdmsRoles.Customer);
+            var roleResult = await identity.AddToRoleAsync(account, MdmsRoles.Customer);
+            if (!roleResult.Succeeded)
+            {
+                await tx.RollbackAsync(ct);
+                return ServiceResult<CsvImportResultDto>.BadRequest(
+                    $"Import rolled back at row {item.Row}: could not assign the Customer role.",
+                    roleResult.Errors.Select(e => e.Description).ToList());
+            }
+
             var profile = new User
             {
                 IdentityUserId = account.Id,
@@ -124,9 +132,7 @@ public sealed partial class Phase2ManagementService
             db.Profiles.Add(profile);
             await db.SaveChangesAsync(ct);
             db.UserNotificationPreferences.Add(new UserNotificationPreference { UserId = profile.Id, EmailEnabled = true, SmsEnabled = false });
-
-            if (await SendAccountSetupAsync(account, ct))
-                sentCount++;
+            accountsForSetupEmail.Add(account);
         }
 
         db.ImportJobs.Add(new ImportJob
@@ -145,6 +151,13 @@ public sealed partial class Phase2ManagementService
         await db.SaveChangesAsync(ct);
         await AuditAsync(caller, "CSV import", $"Customers/{parsed.Count}", ct: ct);
         await tx.CommitAsync(ct);
+
+        int sentCount = 0;
+        foreach (var account in accountsForSetupEmail)
+        {
+            if (await SendAccountSetupAsync(account, ct))
+                sentCount++;
+        }
 
         return ServiceResult<CsvImportResultDto>.Ok(new CsvImportResultDto(
             Preview: false,
@@ -166,6 +179,9 @@ public sealed partial class Phase2ManagementService
         CallerContext caller, Stream fileStream, string fileName, bool confirm, CancellationToken ct)
     {
         if (!caller.IsEnterprise && !caller.IsZoneAdmin)
+            return ServiceResult<CsvImportResultDto>.Forbidden();
+
+        if (caller.IsZoneAdmin && caller.ZoneId is null)
             return ServiceResult<CsvImportResultDto>.Forbidden();
 
         var parsed = new List<(int Row, string Number, string OwnerEmail, string Address, DateOnly InstalledOn, string Tariff, int OwnerId, string? Error)>();
@@ -196,7 +212,12 @@ public sealed partial class Phase2ManagementService
                 var address = Get("Address");
                 var installedRaw = Get("InstalledOn");
                 var tariff = Get("TariffCategory");
-                var validDate = DateOnly.TryParse(installedRaw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var installedOn);
+                var validDate = DateOnly.TryParseExact(
+                    installedRaw,
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var installedOn);
 
                 string? error = null;
                 int ownerId = 0;
@@ -357,7 +378,8 @@ public sealed partial class Phase2ManagementService
         var items = await ordered.ThenByDescending(b => b.Id)
             .Skip((safePage - 1) * safeSize)
             .Take(safeSize)
-            .Select(b => new BillDto(b.Id, b.CustomerId, b.Month, b.Amount, b.DueDate, b.Status, b.PaidOn))
+            .Select(b => new BillDto(b.Id, b.CustomerId, b.Month, b.Amount, b.DueDate, b.Status, b.PaidOn,
+                b.EnergyCharge, b.FixedCharge, b.ElectricityTax, b.LateFee, b.MeterId, b.Meter == null ? null : b.Meter.Number))
             .ToListAsync(ct);
 
         return ServiceResult<PagedResult<BillDto>>.Ok(new PagedResult<BillDto>(items, safePage, safeSize, total));
@@ -374,7 +396,8 @@ public sealed partial class Phase2ManagementService
         if (bill.CustomerId != caller.ProfileId)
             return ServiceResult<BillDetailsDto>.Forbidden();
 
-        var dto = new BillDto(bill.Id, bill.CustomerId, bill.Month, bill.Amount, bill.DueDate, bill.Status, bill.PaidOn);
+        var dto = new BillDto(bill.Id, bill.CustomerId, bill.Month, bill.Amount, bill.DueDate, bill.Status, bill.PaidOn,
+            bill.EnergyCharge, bill.FixedCharge, bill.ElectricityTax, bill.LateFee, bill.MeterId, bill.Meter?.Number);
         var days = bill.Days.OrderBy(d => d.Date).Select(d => new BillDayDto(d.Date, d.Reading, d.Consumption, d.Cost)).ToList();
         return ServiceResult<BillDetailsDto>.Ok(new BillDetailsDto(dto, days));
     }
@@ -445,7 +468,8 @@ public sealed partial class Phase2ManagementService
             .Select(b => new ScopedBillDto(
                 b.Id, b.CustomerId, b.Customer.Name, b.Customer.Email,
                 b.Customer.ZoneId, b.Customer.Zone != null ? b.Customer.Zone.Name : null,
-                b.Month, b.Amount, b.DueDate, b.Status, b.PaidOn))
+                b.Month, b.Amount, b.DueDate, b.Status, b.PaidOn,
+                b.EnergyCharge, b.FixedCharge, b.ElectricityTax, b.LateFee, b.MeterId, b.Meter == null ? null : b.Meter.Number))
             .ToListAsync(ct);
 
         return ServiceResult<PagedResult<ScopedBillDto>>.Ok(new PagedResult<ScopedBillDto>(items, safePage, safeSize, total));
@@ -453,6 +477,12 @@ public sealed partial class Phase2ManagementService
 
     public async Task<ServiceResult<BillDetailsDto>> GetBillAsync(CallerContext caller, int id, CancellationToken ct)
     {
+        if (!caller.IsEnterprise && !caller.IsZoneAdmin && !caller.IsCustomer)
+            return ServiceResult<BillDetailsDto>.Forbidden();
+
+        if (caller.IsZoneAdmin && caller.ZoneId is null)
+            return ServiceResult<BillDetailsDto>.Forbidden();
+
         var bill = await db.Bills.AsNoTracking().Include(b => b.Customer).Include(b => b.Days).SingleOrDefaultAsync(b => b.Id == id, ct);
         if (bill is null)
             return ServiceResult<BillDetailsDto>.NotFound();
@@ -461,13 +491,20 @@ public sealed partial class Phase2ManagementService
         if (caller.IsZoneAdmin && bill.Customer.ZoneId != caller.ZoneId)
             return ServiceResult<BillDetailsDto>.Forbidden();
 
-        var dto = new BillDto(bill.Id, bill.CustomerId, bill.Month, bill.Amount, bill.DueDate, bill.Status, bill.PaidOn);
+        var dto = new BillDto(bill.Id, bill.CustomerId, bill.Month, bill.Amount, bill.DueDate, bill.Status, bill.PaidOn,
+            bill.EnergyCharge, bill.FixedCharge, bill.ElectricityTax, bill.LateFee, bill.MeterId, bill.Meter?.Number);
         var days = bill.Days.OrderBy(d => d.Date).Select(d => new BillDayDto(d.Date, d.Reading, d.Consumption, d.Cost)).ToList();
         return ServiceResult<BillDetailsDto>.Ok(new BillDetailsDto(dto, days));
     }
 
     public async Task<ServiceResult<FileDownloadDto>> GetBillPdfAsync(CallerContext caller, int id, CancellationToken ct)
     {
+        if (!caller.IsEnterprise && !caller.IsZoneAdmin && !caller.IsCustomer)
+            return ServiceResult<FileDownloadDto>.Forbidden();
+
+        if (caller.IsZoneAdmin && caller.ZoneId is null)
+            return ServiceResult<FileDownloadDto>.Forbidden();
+
         var bill = await db.Bills.AsNoTracking().Include(x => x.Customer).ThenInclude(c => c.Zone).Include(x => x.Days).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (bill is null)
             return ServiceResult<FileDownloadDto>.NotFound();
@@ -501,6 +538,9 @@ public sealed partial class Phase2ManagementService
         CallerContext caller, string? search, string? severity, string? status, int? zoneId, int page, int pageSize, string sortBy, bool descending, CancellationToken ct)
     {
         if (!caller.IsEnterprise && !caller.IsZoneAdmin)
+            return ServiceResult<PagedResult<AlertDto>>.Forbidden();
+
+        if (caller.IsZoneAdmin && caller.ZoneId is null)
             return ServiceResult<PagedResult<AlertDto>>.Forbidden();
 
         var q = db.Alerts.AsNoTracking().Include(a => a.Zone)

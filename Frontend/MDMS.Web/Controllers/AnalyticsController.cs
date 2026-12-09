@@ -56,6 +56,19 @@ public sealed class AnalyticsController(
         return Content(json ?? "{}", "application/json");
     }
 
+    [HttpGet("/analytics/live")]
+    public async Task<IActionResult> LiveDashboard([FromQuery] string period = "week", CancellationToken ct = default)
+    {
+        var vm = await dashboardApi.GetDashboardAsync(CurrentRoleKey(), period, ct);
+        if (!string.IsNullOrWhiteSpace(vm.Error)) return StatusCode(502, new { message = vm.Error });
+        return Json(new
+        {
+            metricValues = vm.MetricValues, chartLabels = vm.ChartLabels, chartValues = vm.ChartValues,
+            secondaryLabels = vm.SecondaryLabels, secondaryValues = vm.SecondaryValues,
+            zoneLabels = vm.ZoneLabels, zoneValues = vm.ZoneValues, updatedAt = vm.UpdatedAt
+        });
+    }
+
     [Authorize(Roles = "ZoneAdmin")]
     [HttpGet("/zone/reports")]
     public Task<IActionResult> ZoneReports(

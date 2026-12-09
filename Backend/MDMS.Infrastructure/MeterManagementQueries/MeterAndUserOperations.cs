@@ -245,9 +245,15 @@ public sealed partial class Phase2ManagementService
         return ServiceResult<FileDownloadDto>.Ok(new FileDownloadDto(bytes, "text/csv", "mdms-meters.csv"));
     }
 
-    private async Task<ServiceResult<ReadScope>> AuthorizeMeterScopeAsync(CallerContext caller, int meterId, CancellationToken ct)
+
+    private async Task<ServiceResult<ReadScope>> AuthorizeMeterScopeAsync(
+        CallerContext caller, int meterId, CancellationToken ct)
     {
-        var meter = await db.Meters.AsNoTracking().Include(m => m.Owner).SingleOrDefaultAsync(m => m.Id == meterId, ct);
+        var meter = await db.Meters
+            .AsNoTracking()
+            .Include(m => m.Owner)
+            .SingleOrDefaultAsync(m => m.Id == meterId, ct);
+
         if (meter is null)
             return ServiceResult<ReadScope>.NotFound();
 
@@ -255,18 +261,30 @@ public sealed partial class Phase2ManagementService
         {
             if (meter.OwnerId != caller.ProfileId)
                 return ServiceResult<ReadScope>.Forbidden();
-            return ServiceResult<ReadScope>.Ok(new ReadScope("end-user", null, caller.ProfileId));
+
+            return ServiceResult<ReadScope>.Ok(
+                new ReadScope("end-user", null, caller.ProfileId));
         }
 
         if (caller.IsZoneAdmin)
         {
-            if (caller.ZoneId is null || meter.Owner.ZoneId != caller.ZoneId)
+            if (caller.ZoneId is null ||
+                meter.Owner.ZoneId != caller.ZoneId)
                 return ServiceResult<ReadScope>.Forbidden();
-            return ServiceResult<ReadScope>.Ok(new ReadScope("zone", caller.ZoneId, null));
+
+            return ServiceResult<ReadScope>.Ok(
+                new ReadScope("zone", caller.ZoneId, null));
         }
 
-        return ServiceResult<ReadScope>.Ok(new ReadScope("enterprise", null, null));
+        if (caller.IsEnterprise)
+        {
+            return ServiceResult<ReadScope>.Ok(
+                new ReadScope("enterprise", null, null));
+        }
+
+        return ServiceResult<ReadScope>.Forbidden();
     }
+
 
     public async Task<ServiceResult<PagedResult<ReadingDto>>> GetMeterReadingsAsync(
         CallerContext caller, int meterId, ReadingListQuery query, CancellationToken ct)

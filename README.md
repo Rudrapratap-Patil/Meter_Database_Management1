@@ -1,4 +1,4 @@
-# MDMS — Meter Data Management System (Phase 2 Complete)
+# MDMS — Meter Data Management System (Phases 2 & 3)
 
 Full-stack **.NET 10** application consisting of an **ASP.NET Core MVC + Razor Views** Frontend (`Frontend/MDMS.Web`) and an **ASP.NET Core Web API** Backend (`Backend/MDMS.API`), backed by **Entity Framework Core 10** and **Neon PostgreSQL**. The Frontend never connects directly to PostgreSQL; all data access and business operations pass through JWT-secured Backend APIs via typed `HttpClient` services.
 
@@ -25,7 +25,7 @@ MDMS/
 
 ## Requirements
 
-- **.NET SDK 10** (`net10.0` across all 5 projects)
+- **.NET SDK 10** (`net10.0` across the solution projects)
 - **Neon PostgreSQL** database (`SSL Mode=Require;Channel Binding=Require`)
 - **EF Core CLI 10**: `dotnet tool install --global dotnet-ef --version 10.0.0`
 - **Python 3** (to run automated integration and structure tests)
@@ -93,6 +93,7 @@ dotnet run --project Backend/MDMS.API -- --seed
 Existing migrations in `Backend/MDMS.Infrastructure/PostgreSql/Migrations`:
 - `20261202100514_InitialCreate` (Phase 1 schema)
 - `20261206165418_Phase2IdentityAndOperations` (Additive ASP.NET Core Identity tables, `Users.IdentityUserId`, `Zones.Latitude/Longitude`, `ImportJobs`, `UserInboxNotifications`)
+- `20261209110637_Phase3BillingAndLiveOperations` (Bill breakdown/meter linkage, payment attempts, alert workflow metadata, outbound notification queue)
 
 ## 3. Run Backend & Frontend
 
@@ -135,14 +136,23 @@ All endpoints under `/api` (except `/api/auth/login`, `/api/auth/forgot-password
 - **Meters** (`EnterpriseAdmin,ZoneAdmin` write/export; scoped reads for `Customer`): `GET /api/meters`, `GET /api/meters/{id}`, `POST /api/meters`, `PUT /api/meters/{id}`, `PATCH /api/meters/{id}/status`, `POST /api/meters/bulk-deactivate`, `GET /api/exports/meters`, `GET /api/meters/{id}/readings`, `GET /api/meters/{id}/usage`
 - **Users** (`EnterpriseAdmin`): `GET /api/users`, `GET /api/users/{id}`, `POST /api/users/zone-admins`, `PUT /api/users/{id}`, `PATCH /api/users/{id}/status`
 - **CSV Imports**: `POST /api/imports/customers?confirm=false|true` (`ZoneAdmin`), `POST /api/imports/meters?confirm=false|true` (`EnterpriseAdmin,ZoneAdmin`) — *All-or-nothing transactional policy with preview & row-level error CSV*.
-- **Bills (Read-only)**: `GET /api/bills`, `GET /api/bills/{id}`, `GET /api/me/meters`, `GET /api/me/bills`, `GET /api/me/bills/{id}`, `GET /api/bills/{id}/pdf`
+- **Bills & payments**: `GET /api/bills`, `GET /api/bills/{id}`, `GET /api/me/meters`, `GET /api/me/bills`, `GET /api/me/bills/{id}`, `GET /api/bills/{id}/pdf`, and Phase 3 billing/payment workflow routes documented above
 - **Alerts & Audit Logs**: `GET /api/alerts`, `GET /api/audit-logs`, `GET /api/reports/audit-logs`, `GET /api/reports/audit-logs/pdf`
 - **Notifications**: `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all`
 - **Profile & Settings**: `GET/PUT /api/settings/profile`, `GET/PUT /api/settings/preferences`, `GET/PUT /api/settings/zone`, `GET/PUT /api/settings/enterprise`
 - **Map, Dashboards & Reports**: `GET /api/map/zones`, `GET /api/dashboard/enterprise`, `GET /api/dashboard/zone`, `GET /api/dashboard/end-user`, `GET /api/reports/consumption`, `GET /api/reports/consumption/csv`, `GET /api/reports/consumption/pdf`, `GET /api/reports/enterprise`, `GET /api/reports/enterprise/csv`, `GET /api/reports/enterprise/pdf`
 - **Legacy Phase 1 routes**: Moved to `/api/legacy/*` and restricted to `EnterpriseAdmin`.
 
-## 6. Verification & Tests
+## 6. Phase 3 billing, payments, live readings & alerts
+
+- Generate monthly bills with `POST /api/billing/generate?year=YYYY&month=MM` as `EnterpriseAdmin`. Repeating generation for the same meter and month is idempotent. Bills include energy slabs, fixed charge, 5% tax, daily allocations and a due date on the 12th of the following month.
+- The official energy tariff is 0–100 kWh at Rs 3.50/unit, 101–200 at Rs 4.80/unit, and above 200 at Rs 6.00/unit; monthly fixed charge Rs 50, 5% tax on energy plus fixed charge, and Rs 25 late fee after due date. Totals round once to two decimal places.
+- Customers can view a quote and pay a pending/overdue bill using the simulated UPI, card or net banking gateway. It does not collect card details. Successful attempts mark the bill paid and create an in-app notification and audit record; failed attempts can be retried with a new idempotency key. Payment history and successful-payment PDF receipts are available in the customer portal.
+- `POST /api/readings` accepts authorized UTC meter readings. Optional RabbitMQ ingestion uses the durable `mdms.meter-readings` queue; configure `RabbitMq:Uri` (or `RABBITMQ_URL`) and run the simulator from `Scripts/ReadingSimulator` with `npm install` and `npm start`. Set `MDMS_API_URL`, `SIMULATOR_EMAIL`, and `SIMULATOR_PASSWORD`; optionally set `RABBITMQ_URL`. The simulator produces 10–30 second meter updates and can also POST directly to the API.
+- Dashboards poll every 10 seconds while visible. SignalR updates are available at `/hubs/meter-updates`. Zone alert workflows support Open, Acknowledged and Resolved states with an audit note. Time-based checks evaluate low use, inactive meters, overdue bills and configured retention; SMS is simulated in API logs, while email requires SMTP configuration and saved notification preferences.
+- Run the .NET unit tests with `dotnet test Tests/MDMS.UnitTests/MDMS.UnitTests.csproj`.
+
+## 7. Verification & Tests
 
 Run structural checks:
 

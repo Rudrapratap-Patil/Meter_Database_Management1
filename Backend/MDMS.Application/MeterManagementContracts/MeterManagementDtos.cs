@@ -15,14 +15,17 @@ public sealed record MeterDto(
     bool IsActive, DateOnly InstalledOn, string TariffCategory, decimal LastReading);
 
 public sealed record BillDto(
-    int Id, int CustomerId, DateOnly Month, decimal Amount, DateOnly DueDate, string Status, DateOnly? PaidOn);
+    int Id, int CustomerId, DateOnly Month, decimal Amount, DateOnly DueDate, string Status, DateOnly? PaidOn,
+    decimal EnergyCharge = 0, decimal FixedCharge = 0, decimal ElectricityTax = 0, decimal LateFee = 0,
+    int? MeterId = null, string? MeterNumber = null);
 
 public sealed record BillDayDto(DateOnly Date, decimal Reading, decimal Consumption, decimal Cost);
 
 public sealed record BillDetailsDto(BillDto Bill, IReadOnlyList<BillDayDto> Days);
 
 public sealed record AlertDto(
-    int Id, int ZoneId, string ZoneName, string Type, string Severity, string Status, string Message, DateTime Timestamp);
+    int Id, int ZoneId, string ZoneName, string Type, string Severity, string Status, string Message, DateTime Timestamp,
+    int? MeterId = null, string Rule = "", int? ChangedByUserId = null, DateTime? ChangedAtUtc = null, string Note = "");
 
 public sealed record NotificationDto(
     int Id, int CustomerId, string Type, string Message, DateTime Timestamp, bool IsRead);

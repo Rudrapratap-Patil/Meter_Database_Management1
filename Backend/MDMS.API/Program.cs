@@ -1,13 +1,21 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.Claims;
+using System.IdentityModel.Tokens.Jwt;
 using System.Text;
 using MDMS.API.Controllers;
 using MDMS.API.RequestHandling;
+using MDMS.API.Hubs;
+using MDMS.Application.AlertContracts;
 using MDMS.Application.MeterManagementContracts;
+using MDMS.Application.BillingContracts;
 using MDMS.Application.Phase2Contracts;
 using MDMS.Application.UsageAnalyticsContracts;
 using MDMS.Infrastructure.MeterManagementQueries;
+using MDMS.Infrastructure.Billing;
+using MDMS.Infrastructure.Alerts;
+using MDMS.Infrastructure.Readings;
+using MDMS.Infrastructure.Notifications;
 using MDMS.Infrastructure.Phase2Operations;
 using MDMS.Infrastructure.PostgreSql;
 using MDMS.Infrastructure.PostgreSql.DemoData;
@@ -97,12 +105,28 @@ builder.Services.AddAuthentication(options =>
             var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
             var profile = await db.Profiles.AsNoTracking()
                 .Where(p => p.Id == profileId)
-                .Select(p => new { p.IsActive, p.Role, p.ZoneId })
+                .Select(p => new { p.IsActive, p.Role, p.ZoneId, p.IdentityUserId })
                 .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
 
             if (profile is null || !profile.IsActive)
             {
                 context.Fail("Account is inactive.");
+                return;
+            }
+
+            var subject = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Sub);
+
+            if (!int.TryParse(subject, out var identityId) || profile.IdentityUserId != identityId)
+            {
+                context.Fail("Invalid identity claim.");
+                return;
+            }
+
+            if (profile.ZoneId.HasValue &&
+                !await db.Zones.AnyAsync(z => z.Id == profile.ZoneId.Value && z.IsActive,
+                    context.HttpContext.RequestAborted))
+            {
+                context.Fail("Assigned zone is inactive.");
                 return;
             }
 
@@ -132,19 +156,27 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddControllers(options => options.Filters.Add<QueryParameterFilter>());
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IReadingUpdatePublisher, ReadingUpdatePublisher>();
 builder.Services.AddScoped<IAnalyticsQueries, AnalyticsQueries>();
 builder.Services.AddScoped<IMeterManagementQueries, MeterManagementQueries>();
 builder.Services.AddScoped<IEmailDeliveryService, SmtpEmailService>();
 builder.Services.AddScoped<IPhase2ManagementService, Phase2ManagementService>();
+builder.Services.AddScoped<IBillingService, BillingService>();
+builder.Services.AddScoped<IAlertManagementService, AlertManagementService>();
+builder.Services.AddScoped<IMeterReadingIngestionService, MeterReadingIngestionService>();
+builder.Services.AddHostedService<RabbitMqReadingConsumer>();
+builder.Services.AddHostedService<NotificationDeliveryWorker>();
+builder.Services.AddHostedService<OperationalMaintenanceWorker>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "MDMS Phase 2 API",
+        Title = "MDMS API",
         Version = "v1",
-        Description = "Authenticated, role- and zone-scoped Meter Data Management System API."
+        Description = "Authenticated, role- and zone-scoped Meter Data Management System API for billing, live readings, alerts, dashboards and operations."
     });
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
@@ -203,6 +235,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapControllers();
+app.MapHub<MeterUpdatesHub>("/hubs/meter-updates");
 await app.RunAsync();
 
 public partial class Program;

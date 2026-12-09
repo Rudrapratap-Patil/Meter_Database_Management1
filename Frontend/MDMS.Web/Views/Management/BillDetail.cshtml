@@ -8,13 +8,28 @@
     <div>
         <div class="eyebrow">STATEMENT DETAILS</div>
         <h1>Bill #@Model.Bill.Id — @Model.Bill.Month.ToString("yyyy-MM")</h1>
-        <p class="muted">Persisted statement and daily consumption breakdown (read-only).</p>
+        <p class="muted">Statement, tariff calculation and daily consumption breakdown.</p>
     </div>
     <div class="heading-actions">
         <a class="btn-sm primary" href="/bills/@Model.Bill.Id/pdf">Download Bill PDF</a>
+        @if (role == "end-user" && Model.Bill.Status is "Pending" or "Overdue")
+        {
+            <a class="btn-sm primary" href="/user/bills/@Model.Bill.Id/pay">Pay now</a>
+        }
+        @if (role == "end-user") { <a class="btn-sm" href="/user/payments">Payment history</a> }
         <a class="btn-sm" href="@prefix/bills">← Back to Bills</a>
     </div>
 </div>
+
+<section class="panel" style="margin-bottom:16px">
+    <div class="panel-head"><div><h3>Charge breakdown</h3><p class="muted">Official electricity tariff</p></div></div>
+    <div class="metric-grid">
+        <article class="metric-card"><div class="metric-top"><span>Energy charge</span></div><div class="metric-value">₹ @Model.Bill.EnergyCharge.ToString("N2")</div></article>
+        <article class="metric-card"><div class="metric-top"><span>Fixed charge</span></div><div class="metric-value">₹ @Model.Bill.FixedCharge.ToString("N2")</div></article>
+        <article class="metric-card"><div class="metric-top"><span>Electricity tax</span></div><div class="metric-value">₹ @Model.Bill.ElectricityTax.ToString("N2")</div></article>
+        <article class="metric-card"><div class="metric-top"><span>Late fee</span></div><div class="metric-value">₹ @Model.Bill.LateFee.ToString("N2")</div></article>
+    </div>
+</section>
 
 <div class="metric-grid" style="margin-bottom:16px">
     <article class="metric-card"><div class="metric-top"><span>Statement Month</span></div><div class="metric-value" style="font-size:18px">@Model.Bill.Month.ToString("yyyy-MM")</div></article>

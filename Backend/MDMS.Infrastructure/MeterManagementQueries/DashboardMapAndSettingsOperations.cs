@@ -260,6 +260,9 @@ public sealed partial class Phase2ManagementService
         if (!caller.IsEnterprise && !caller.IsZoneAdmin)
             return ServiceResult<IReadOnlyList<MapZoneSummaryDto>>.Forbidden();
 
+        if (caller.IsZoneAdmin && caller.ZoneId is null)
+            return ServiceResult<IReadOnlyList<MapZoneSummaryDto>>.Forbidden();
+
         var latestDay = await db.MeterReadings.AsNoTracking()
             .Where(r => r.Interval == "Daily")
             .MaxAsync(r => (DateTime?)r.Timestamp, ct);
@@ -284,7 +287,7 @@ public sealed partial class Phase2ManagementService
                 db.Meters.Count(m => m.Owner.ZoneId == z.Id && m.IsActive),
                 db.MeterReadings.Where(r => r.Interval == "Daily" && r.Meter.Owner.ZoneId == z.Id && r.Timestamp >= monthStart && r.Timestamp < monthEnd)
                     .Sum(r => (decimal?)r.Consumption) ?? 0m,
-                db.Alerts.Count(a => a.ZoneId == z.Id && a.Severity == "Critical" && a.Status == "Pending")))
+                db.Alerts.Count(a => a.ZoneId == z.Id && a.Severity == "Critical" && a.Status != "Resolved")))
             .ToListAsync(ct);
 
         return ServiceResult<IReadOnlyList<MapZoneSummaryDto>>.Ok(data);

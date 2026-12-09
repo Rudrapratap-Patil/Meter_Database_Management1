@@ -826,6 +826,70 @@ public sealed class ManagementController(ManagementApiClient api, AuthApiClient 
         return File(file.Content, file.ContentType ?? "application/pdf", file.FileName ?? $"mdms-bill-{id}.pdf");
     }
 
+    [Authorize(Roles = "Customer")]
+    [HttpGet("/user/bills/{id:int}/pay")]
+    public async Task<IActionResult> PayBill(int id, CancellationToken ct = default)
+    {
+        SetContext("Bills & Payments");
+        var bill = await api.GetAsync<BillDetailsVm>($"api/me/bills/{id}", ct);
+        if (!bill.Succeeded || bill.Data is null || bill.Data.Bill.Status == "Paid")
+        {
+            TempData["Error"] = bill.Error ?? "This bill is not available for payment.";
+            return Redirect("/user/bills");
+        }
+        var quote = await api.GetAsync<PaymentQuoteVm>($"api/me/bills/{id}/payment-quote", ct);
+        if (!quote.Succeeded || quote.Data is null)
+        {
+            TempData["Error"] = quote.Error ?? "Could not load the amount due.";
+            return Redirect($"/user/bills/{id}");
+        }
+        return View("Payment", new PaymentFormVm(bill.Data.Bill, quote.Data.Amount, Guid.NewGuid().ToString("N")));
+    }
+
+    [Authorize(Roles = "Customer")]
+    [HttpPost("/user/bills/{id:int}/pay")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> PayBill(int id, PaymentFormInput input, CancellationToken ct = default)
+    {
+        if (!ModelState.IsValid || input.Method is not ("UPI" or "Card" or "NetBanking"))
+        {
+            TempData["Error"] = "Choose a payment method and retry.";
+            return Redirect($"/user/bills/{id}/pay");
+        }
+        var result = await api.PostJsonAsync<PaymentRequestVm, PaymentResultVm>(
+            $"api/me/bills/{id}/payments", new PaymentRequestVm(input.Method, input.IdempotencyKey), ct);
+        if (!result.Succeeded || result.Data is null)
+            TempData["Error"] = result.Error ?? "Payment request failed. You can retry.";
+        else if (result.Data.Succeeded)
+            TempData["Success"] = $"Payment completed. Transaction {result.Data.TransactionId}.";
+        else
+            TempData["Error"] = result.Data.Message;
+        return Redirect($"/user/bills/{id}");
+    }
+
+    [Authorize(Roles = "Customer")]
+    [HttpGet("/user/payments")]
+    public async Task<IActionResult> PaymentHistory(CancellationToken ct = default)
+    {
+        SetContext("Payment history");
+        var result = await api.GetAsync<IReadOnlyList<PaymentItemVm>>("api/me/payments", ct);
+        ViewBag.Error = result.Error;
+        return View("PaymentHistory", result.Data ?? []);
+    }
+
+    [Authorize(Roles = "Customer")]
+    [HttpGet("/user/payments/{id:int}/receipt")]
+    public async Task<IActionResult> PaymentReceipt(int id, CancellationToken ct = default)
+    {
+        var file = await api.DownloadAsync($"api/me/payments/{id}/receipt", ct);
+        if (file.Content is null)
+        {
+            TempData["Error"] = file.Error ?? "Receipt could not be downloaded.";
+            return Redirect("/user/payments");
+        }
+        return File(file.Content, file.ContentType ?? "application/pdf", file.FileName ?? $"receipt-{id}.pdf");
+    }
+
     // ==================== ALERTS & NOTIFICATIONS ====================
     [Authorize(Roles = "Customer")]
     [HttpGet("/user/alerts")]
@@ -878,6 +942,21 @@ public sealed class ManagementController(ManagementApiClient api, AuthApiClient 
         ViewBag.Notifications = notifsRes.Data ?? [];
         ViewBag.Error = alertsRes.Error ?? notifsRes.Error;
         return View("AdminAlerts", alertsRes.Data ?? new PagedDto<AlertItemVm>([], page, pageSize, 0));
+    }
+
+    [Authorize(Roles = "ZoneAdmin")]
+    [HttpPost("/zone/alerts/{id:int}/status")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangeAlertStatus(int id, string status, string? note, CancellationToken ct = default)
+    {
+        if (status is not ("Acknowledged" or "Resolved") || (note?.Length ?? 0) > 500)
+        {
+            TempData["Error"] = "Choose a valid alert status and keep the note under 500 characters.";
+            return Redirect("/zone/alerts");
+        }
+        var error = await api.PostAsync("api/alerts/" + id + "/status", new { status, note = note ?? string.Empty }, ct);
+        TempData[error is null ? "Success" : "Error"] = error ?? "Alert status updated.";
+        return Redirect("/zone/alerts");
     }
 
     // ==================== AUDIT LOGS (Enterprise Admin) ====================

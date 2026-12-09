@@ -37,13 +37,28 @@ public sealed record UserItemVm(
 
 public sealed record ScopedBillItemVm(
     int Id, int CustomerId, string CustomerName, string CustomerEmail,
-    int? ZoneId, string? ZoneName, DateOnly Month, decimal Amount, DateOnly DueDate, string Status, DateOnly? PaidOn);
+    int? ZoneId, string? ZoneName, DateOnly Month, decimal Amount, DateOnly DueDate, string Status, DateOnly? PaidOn,
+    decimal EnergyCharge = 0, decimal FixedCharge = 0, decimal ElectricityTax = 0, decimal LateFee = 0,
+    int? MeterId = null, string? MeterNumber = null);
 
-public sealed record BillHeaderVm(int Id, int CustomerId, DateOnly Month, decimal Amount, DateOnly DueDate, string Status, DateOnly? PaidOn);
+public sealed record BillHeaderVm(int Id, int CustomerId, DateOnly Month, decimal Amount, DateOnly DueDate, string Status, DateOnly? PaidOn,
+    decimal EnergyCharge = 0, decimal FixedCharge = 0, decimal ElectricityTax = 0, decimal LateFee = 0,
+    int? MeterId = null, string? MeterNumber = null);
 public sealed record BillDayItemVm(DateOnly Date, decimal Reading, decimal Consumption, decimal Cost);
 public sealed record BillDetailsVm(BillHeaderVm Bill, IReadOnlyList<BillDayItemVm> Days);
+public sealed record PaymentFormVm(BillHeaderVm Bill, decimal AmountDue, string IdempotencyKey);
+public sealed record PaymentQuoteVm(int BillId, decimal Amount, decimal LateFee, DateOnly DueDate, string Status);
+public sealed record PaymentItemVm(int Id, int BillId, decimal Amount, string Method, string Status, string TransactionId, DateTime CreatedAtUtc, DateTime? CompletedAtUtc);
+public sealed record PaymentRequestVm(string Method, string IdempotencyKey);
+public sealed record PaymentResultVm(bool Succeeded, int? PaymentId, string Status, string Message, string? TransactionId);
+public sealed class PaymentFormInput
+{
+    [Required] public string Method { get; set; } = "UPI";
+    [Required, StringLength(80)] public string IdempotencyKey { get; set; } = string.Empty;
+}
 
-public sealed record AlertItemVm(int Id, int ZoneId, string ZoneName, string Type, string Severity, string Status, string Message, DateTime Timestamp);
+public sealed record AlertItemVm(int Id, int ZoneId, string ZoneName, string Type, string Severity, string Status, string Message, DateTime Timestamp,
+    int? MeterId = null, string Rule = "", int? ChangedByUserId = null, DateTime? ChangedAtUtc = null, string Note = "");
 public sealed record InboxNotificationVm(int Id, string Type, string Message, DateTime Timestamp, bool IsRead);
 public sealed record AuditLogItemVm(int Id, int UserId, string UserName, string Action, string Resource, string Status, DateTime Timestamp);
 
@@ -143,7 +158,7 @@ public sealed class ChangePasswordFormModel
     [Required, Compare(nameof(NewPassword), ErrorMessage = "Passwords do not match.")] public string ConfirmPassword { get; set; } = "";
 }
 
-public sealed class ZoneSettingsFormModel
+public sealed class ZoneSettingsFormModel : IValidatableObject
 {
     public int ZoneId { get; set; }
     [Range(0.1, 100000)] public decimal HighConsumptionKwh { get; set; }
@@ -152,6 +167,13 @@ public sealed class ZoneSettingsFormModel
     [Range(1, 8760)] public int InactiveMeterHours { get; set; }
     public bool EmailEnabled { get; set; }
     public bool SmsEnabled { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (LowConsumptionKwh >= HighConsumptionKwh)
+            yield return new ValidationResult("Low consumption threshold must be lower than the high threshold.",
+                [nameof(LowConsumptionKwh), nameof(HighConsumptionKwh)]);
+    }
 }
 
 public sealed class EnterpriseSettingsFormModel

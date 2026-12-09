@@ -8,6 +8,8 @@ public sealed class UserInboxNotification
     public User Recipient { get; set; } = null!;
     public string Type { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
+    public string Channel { get; set; } = "InApp";
+    public string DeliveryStatus { get; set; } = "NotApplicable";
     public DateTime Timestamp { get; set; }
     public bool IsRead { get; set; }
 }

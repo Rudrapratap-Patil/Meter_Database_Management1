@@ -15,7 +15,7 @@ public sealed partial class AnalyticsQueries
         if (customer == null) return null;
 
         var readings = Readings(Meters(scope));
-        var source = await readings.Where(r => r.Interval == "Daily")
+        var source = await readings
             .OrderByDescending(r => r.Timestamp).ThenBy(r => r.MeterId)
             .Select(r => new { r.Timestamp, r.Meter.Number }).FirstOrDefaultAsync(ct);
         DateOnly today = Today;
@@ -23,10 +23,8 @@ public sealed partial class AnalyticsQueries
         DateOnly anchor = query.AsOf ?? (source == null ? today : DateOnly.FromDateTime(source.Timestamp));
         var series = await SeriesAsync(readings, UsageWindow.Create(period, anchor), ct);
         // SQL SUM returns zero for an empty decimal sequence. An empty meter period has unknown consumption.
-        decimal? consumption = await readings
-            .Where(r => r.Interval == "Daily" && r.Timestamp >= UsageWindow.Midnight(month)
-                && r.Timestamp < UsageWindow.Midnight(today.AddDays(1)))
-            .GroupBy(r => 1).Select(g => (decimal?)g.Sum(r => r.Consumption)).SingleOrDefaultAsync(ct);
+        var monthUsage = await DailyTotalsAsync(readings, UsageWindow.Midnight(month), UsageWindow.Midnight(today.AddDays(1)), ct);
+        decimal? consumption = monthUsage.Count == 0 ? null : monthUsage.Sum(x => x.Consumption);
         var bills = db.Bills.AsNoTracking().Where(b => b.CustomerId == customer.Id);
         var currentBill = await bills.Where(b => b.Month == month)
             .Select(b => new BillCardDto(b.Id, b.Month, b.Amount, b.DueDate, b.Status)).SingleOrDefaultAsync(ct);
@@ -48,35 +46,35 @@ public sealed partial class AnalyticsQueries
 
         var meters = Meters(scope);
         int active = await meters.CountAsync(m => m.IsActive, ct);
-        int pending = await db.Alerts.CountAsync(a => a.ZoneId == zone.Id && a.Status == "Pending", ct);
-        var readings = Readings(meters).Where(r => r.Interval == "Daily");
+        int pending = await db.Alerts.CountAsync(a => a.ZoneId == zone.Id && a.Status != "Resolved", ct);
+        var readings = Readings(meters);
         DateOnly today = Today;
         var month = new DateOnly(today.Year, today.Month, 1);
         DateTime start = UsageWindow.Midnight(month);
         DateTime end = UsageWindow.Midnight(today.AddDays(1));
-        decimal? currentAverage = await readings.Where(r => r.Timestamp >= start && r.Timestamp < end)
-            .AverageAsync(r => (decimal?)r.Consumption, ct);
-        decimal? previousAverage = await readings.Where(r => r.Timestamp >= start.AddMonths(-1) && r.Timestamp < start)
-            .AverageAsync(r => (decimal?)r.Consumption, ct);
+        var currentUsage = await DailyTotalsAsync(readings, start, end, ct);
+        var previousUsage = await DailyTotalsAsync(readings, start.AddMonths(-1), start, ct);
+        decimal? currentAverage = currentUsage.Count == 0 ? null : currentUsage.Average(x => x.Consumption);
+        decimal? previousAverage = previousUsage.Count == 0 ? null : previousUsage.Average(x => x.Consumption);
         var window = UsageWindow.Create(period, query.AsOf ?? await LatestDayAsync(readings, ct));
         return new(zone.Id, zone.Name, active, pending, month, currentAverage, previousAverage, await SeriesAsync(readings, window, ct));
     }
 
     public async Task<EnterpriseDashboardDto> EnterpriseAsync(CancellationToken ct)
     {
-        var daily = db.MeterReadings.AsNoTracking().Where(r => r.Interval == "Daily");
-        DateOnly to = await LatestDayAsync(daily, ct);
+        var readings = db.MeterReadings.AsNoTracking();
+        DateOnly to = await LatestDayAsync(readings, ct);
         DateOnly from = to.AddDays(-29);
-        var recentReadings = daily.Where(r => r.Timestamp >= UsageWindow.Midnight(from) &&
-            r.Timestamp < UsageWindow.Midnight(to.AddDays(1)));
+        var recentReadings = await DailyTotalsAsync(readings, UsageWindow.Midnight(from), UsageWindow.Midnight(to.AddDays(1)), ct);
         var zones = await db.Zones.AsNoTracking().OrderBy(z => z.Name)
-            .Select(z => new ZoneAverageDto(z.Id, z.Name, recentReadings.Where(r => r.Meter.Owner.ZoneId == z.Id)
-                .Average(r => (decimal?)r.Consumption))).ToListAsync(ct);
-        var critical = db.Alerts.AsNoTracking().Where(a => a.Severity == "Critical");
+            .Select(z => new { z.Id, z.Name }).ToListAsync(ct);
+        var zoneAverages = zones.Select(z => new ZoneAverageDto(z.Id, z.Name,
+            recentReadings.Where(r => r.ZoneId == z.Id).Select(r => (decimal?)r.Consumption).Average())).ToList();
+        var critical = db.Alerts.AsNoTracking().Where(a => a.Severity == "Critical" && a.Status != "Resolved");
         int criticalCount = await critical.CountAsync(ct);
         var recentAlerts = await critical.OrderByDescending(a => a.Timestamp).ThenByDescending(a => a.Id)
             .Take(5).Select(a => new CriticalAlertDto(a.Id, a.ZoneId, a.Zone.Name, a.Message, a.Timestamp)).ToListAsync(ct);
-        return new(zones.Count, await db.Meters.CountAsync(ct), criticalCount, from, to, zones, recentAlerts);
+        return new(zones.Count, await db.Meters.CountAsync(ct), criticalCount, from, to, zoneAverages, recentAlerts);
     }
 
     public async Task<UsageSeriesDto> EnterpriseSeriesAsync(string period, DateOnly? asOf, CancellationToken ct)

@@ -12,6 +12,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MDMS.Domain", "Backend\MDMS
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MDMS.Infrastructure", "Backend\MDMS.Infrastructure\MDMS.Infrastructure.csproj", "{54F6F46D-FF59-4C60-A84E-2EBE8E9E3019}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MDMS.UnitTests", "Tests\MDMS.UnitTests\MDMS.UnitTests.csproj", "{EE004879-C1C2-466B-87A4-8F6F51367321}"
+EndProject
 Global
  GlobalSection(SolutionConfigurationPlatforms) = preSolution
   Debug|Any CPU = Debug|Any CPU
@@ -38,5 +40,9 @@ Global
   {54F6F46D-FF59-4C60-A84E-2EBE8E9E3019}.Debug|Any CPU.Build.0 = Debug|Any CPU
   {54F6F46D-FF59-4C60-A84E-2EBE8E9E3019}.Release|Any CPU.ActiveCfg = Release|Any CPU
   {54F6F46D-FF59-4C60-A84E-2EBE8E9E3019}.Release|Any CPU.Build.0 = Release|Any CPU
+  {EE004879-C1C2-466B-87A4-8F6F51367321}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {EE004879-C1C2-466B-87A4-8F6F51367321}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {EE004879-C1C2-466B-87A4-8F6F51367321}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {EE004879-C1C2-466B-87A4-8F6F51367321}.Release|Any CPU.Build.0 = Release|Any CPU
  EndGlobalSection
 EndGlobal

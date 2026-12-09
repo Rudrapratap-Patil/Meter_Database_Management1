@@ -54,9 +54,10 @@ public sealed class AuthController(
             return Unauthorized(new { message = "The assigned zone is inactive." });
 
         var roles = await users.GetRolesAsync(account);
-        var role = roles.FirstOrDefault();
-        if (role is null || !string.Equals(profile.Role, role, StringComparison.Ordinal))
+        if (roles.Count != 1 || !string.Equals(profile.Role, roles[0], StringComparison.Ordinal))
             return StatusCode(403, new { message = "Account role configuration is invalid." });
+
+        var role = roles[0];
 
         var jwt = config.GetSection("Jwt");
         var key = config["Jwt:SigningKey"];
@@ -65,7 +66,12 @@ public sealed class AuthController(
 
         var issuer = string.IsNullOrWhiteSpace(jwt["Issuer"]) ? "MDMS.API" : jwt["Issuer"]!;
         var audience = string.IsNullOrWhiteSpace(jwt["Audience"]) ? "MDMS.Web" : jwt["Audience"]!;
-        var expiry = DateTime.UtcNow.AddMinutes(int.TryParse(jwt["AccessTokenMinutes"], out var mins) ? Math.Clamp(mins, 5, 60) : 15);
+        var configuredMinutes = await db.EnterpriseSettings.AsNoTracking().Where(s => s.Id == 1)
+            .Select(s => (int?)s.AutoLogoutMinutes).SingleOrDefaultAsync(ct);
+        var fallbackMinutes = int.TryParse(jwt["AccessTokenMinutes"], out var mins) ? Math.Clamp(mins, 5, 60) : 15;
+        var expiry = DateTime.UtcNow.AddMinutes(configuredMinutes.HasValue
+            ? Math.Clamp(configuredMinutes.Value, 5, 1440)
+            : fallbackMinutes);
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, account.Id.ToString()),

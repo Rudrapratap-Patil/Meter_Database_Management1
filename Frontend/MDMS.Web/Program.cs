@@ -1,5 +1,7 @@
 using MDMS.Web.Services.ApiClient;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using System.Globalization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -36,6 +38,16 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
         options.SlidingExpiration = true;
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var expiryClaim = context.Principal?.FindFirst("mdms_access_expires")?.Value;
+            if (long.TryParse(expiryClaim, NumberStyles.Integer, CultureInfo.InvariantCulture, out var expiry) &&
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= expiry)
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
     });
 
 builder.Services.AddAuthorization();

@@ -1,0 +1,7 @@
+{
+  "name": "mdms-reading-simulator",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node reading-simulator.mjs" },
+  "dependencies": { "amqplib": "^0.10.8" }
+}

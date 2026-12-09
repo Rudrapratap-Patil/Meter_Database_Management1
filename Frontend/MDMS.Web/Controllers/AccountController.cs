@@ -50,7 +50,8 @@ public sealed class AccountController(AuthApiClient authApi) : Controller
             new(ClaimTypes.Email, result.Email),
             new(ClaimTypes.Role, result.Role),
             new("profile_id", result.ProfileId.ToString()),
-            new("mdms_access_token", result.AccessToken)
+            new("mdms_access_token", result.AccessToken),
+            new("mdms_access_expires", new DateTimeOffset(result.ExpiresAtUtc).ToUnixTimeSeconds().ToString())
         };
         if (result.ZoneId.HasValue)
             claims.Add(new Claim("zone_id", result.ZoneId.Value.ToString()));

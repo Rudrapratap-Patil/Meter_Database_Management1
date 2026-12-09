@@ -277,8 +277,14 @@ public sealed class Phase2ManagementController(IPhase2ManagementService service)
         ToActionResult(await service.GetNotificationsAsync(Caller(), unreadOnly, ct));
 
     [HttpGet("notifications/unread-count")]
-    public async Task<IActionResult> UnreadCount(CancellationToken ct) =>
-        Ok(new { count = (await service.GetUnreadNotificationCountAsync(Caller(), ct)).Value });
+    public async Task<IActionResult> UnreadCount(CancellationToken ct)
+    {
+        var result = await service.GetUnreadNotificationCountAsync(Caller(), ct);
+        if (!result.Succeeded)
+            return ToActionResult(result);
+
+        return Ok(new { count = result.Value });
+    }
 
     [HttpPatch("notifications/{id:int}/read")]
     public async Task<IActionResult> ReadNotification(int id, CancellationToken ct) =>

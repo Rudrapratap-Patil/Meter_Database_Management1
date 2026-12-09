@@ -219,7 +219,9 @@ public sealed record ScopedBillDto(
     decimal Amount,
     DateOnly DueDate,
     string Status,
-    DateOnly? PaidOn);
+    DateOnly? PaidOn,
+    decimal EnergyCharge = 0, decimal FixedCharge = 0, decimal ElectricityTax = 0, decimal LateFee = 0,
+    int? MeterId = null, string? MeterNumber = null);
 
 public sealed record ConsumptionReportResponseDto(
     DateOnly From,

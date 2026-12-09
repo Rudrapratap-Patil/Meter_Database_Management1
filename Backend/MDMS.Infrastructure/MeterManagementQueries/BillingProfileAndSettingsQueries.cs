@@ -10,7 +10,8 @@ namespace MDMS.Infrastructure.MeterManagementQueries;
 public sealed partial class MeterManagementQueries
 {
     private static readonly Expression<Func<Bill, BillDto>> BillRow = b =>
-        new BillDto(b.Id, b.CustomerId, b.Month, b.Amount, b.DueDate, b.Status, b.PaidOn);
+        new BillDto(b.Id, b.CustomerId, b.Month, b.Amount, b.DueDate, b.Status, b.PaidOn,
+            b.EnergyCharge, b.FixedCharge, b.ElectricityTax, b.LateFee, b.MeterId, b.Meter == null ? null : b.Meter.Number);
 
     private IQueryable<Bill> CustomerBills(PreviewQuery query)
     {

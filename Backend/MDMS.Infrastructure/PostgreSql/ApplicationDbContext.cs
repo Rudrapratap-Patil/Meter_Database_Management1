@@ -14,6 +14,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<MeterReading> MeterReadings => Set<MeterReading>();
     public DbSet<Bill> Bills => Set<Bill>();
     public DbSet<BillDay> BillDays => Set<BillDay>();
+    public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
@@ -22,6 +23,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<UserInboxNotification> UserInboxNotifications => Set<UserInboxNotification>();
+    public DbSet<NotificationMessage> NotificationMessages => Set<NotificationMessage>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -68,24 +70,42 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
         var bills = model.Entity<Bill>();
         bills.Property(b => b.Amount).HasPrecision(14, 2);
-        bills.HasIndex(b => new { b.CustomerId, b.Month }).IsUnique();
+        bills.Property(b => b.EnergyCharge).HasPrecision(16, 4);
+        bills.Property(b => b.FixedCharge).HasPrecision(16, 4);
+        bills.Property(b => b.ElectricityTax).HasPrecision(16, 4);
+        bills.Property(b => b.LateFee).HasPrecision(14, 2);
+        bills.Property(b => b.GeneratedAtUtc).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        bills.HasIndex(b => new { b.CustomerId, b.MeterId, b.Month }).IsUnique();
         bills.Property<string>("CustomerRole").IsRequired().HasDefaultValue("Customer");
         bills.HasOne(b => b.Customer).WithMany().HasForeignKey(nameof(Bill.CustomerId), "CustomerRole")
             .HasPrincipalKey(u => new { u.Id, u.Role }).OnDelete(DeleteBehavior.Restrict);
+        bills.HasOne(b => b.Meter).WithMany().HasForeignKey(b => b.MeterId).OnDelete(DeleteBehavior.Restrict);
         bills.ToTable(t =>
         {
             t.HasCheckConstraint("CK_Bills_CustomerRole", "\"CustomerRole\" = 'Customer'");
             t.HasCheckConstraint("CK_Bills_Statement",
-                "\"Amount\" >= 0 AND extract(day from \"Month\") = 1 AND \"DueDate\" >= \"Month\" AND ((\"Status\" = 'Paid' AND \"PaidOn\" >= \"Month\" AND \"PaidOn\" IS NOT NULL) OR (\"Status\" IN ('Pending', 'Overdue') AND \"PaidOn\" IS NULL))");
+                "\"Amount\" >= 0 AND \"EnergyCharge\" >= 0 AND \"FixedCharge\" >= 0 AND \"ElectricityTax\" >= 0 AND \"LateFee\" >= 0 AND extract(day from \"Month\") = 1 AND \"DueDate\" >= \"Month\" AND ((\"Status\" = 'Paid' AND \"PaidOn\" >= \"Month\" AND \"PaidOn\" IS NOT NULL) OR (\"Status\" IN ('Pending', 'Overdue') AND \"PaidOn\" IS NULL))");
         });
         var days = model.Entity<BillDay>();
         days.Property(d => d.Cost).HasPrecision(14, 2);
         days.HasIndex(d => new { d.BillId, d.Date }).IsUnique();
+        var payments = model.Entity<Payment>();
+        payments.Property(p => p.Amount).HasPrecision(14, 2);
+        payments.HasIndex(p => p.TransactionId).IsUnique();
+        payments.HasIndex(p => new { p.BillId, p.IdempotencyKey }).IsUnique();
+        payments.HasIndex(p => p.BillId).IsUnique().HasFilter("\"Status\" = 'Succeeded'");
+        payments.HasIndex(p => new { p.BillId, p.CreatedAtUtc });
+        payments.ToTable(t => t.HasCheckConstraint("CK_Payments_State", "\"Amount\" > 0 AND \"Method\" IN ('UPI','Card','NetBanking') AND \"Status\" IN ('Pending','Succeeded','Failed')"));
 
         var alerts = model.Entity<Alert>();
         alerts.HasIndex(a => new { a.ZoneId, a.Timestamp });
+        alerts.HasIndex(a => new { a.MeterId, a.Rule, a.Status });
+        alerts.HasIndex(a => new { a.MeterId, a.Rule }).IsUnique()
+            .HasFilter("\"MeterId\" IS NOT NULL AND \"Status\" <> 'Resolved'");
+        alerts.HasOne(a => a.Meter).WithMany().HasForeignKey(a => a.MeterId).OnDelete(DeleteBehavior.SetNull);
+        alerts.HasOne<User>().WithMany().HasForeignKey(a => a.ChangedByUserId).OnDelete(DeleteBehavior.SetNull);
         alerts.ToTable(t => t.HasCheckConstraint("CK_Alerts_State",
-            "\"Severity\" IN ('Info','Warning','Critical') AND \"Status\" IN ('Pending','Resolved')"));
+            "\"Severity\" IN ('Info','Warning','Critical') AND \"Status\" IN ('Pending','Open','Acknowledged','Resolved')"));
         var notifications = model.Entity<Notification>();
         notifications.HasIndex(n => new { n.CustomerId, n.Timestamp });
         notifications.Property<string>("CustomerRole").IsRequired().HasDefaultValue("Customer");
@@ -114,7 +134,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         imports.HasOne(j => j.ImportedByUser).WithMany().HasForeignKey(j => j.ImportedByUserId).OnDelete(DeleteBehavior.Restrict);
 
         var inbox = model.Entity<UserInboxNotification>();
+        inbox.Property(n => n.Channel).HasDefaultValue("InApp");
+        inbox.Property(n => n.DeliveryStatus).HasDefaultValue("NotApplicable");
         inbox.HasIndex(n => new { n.RecipientId, n.RecipientRole, n.IsRead, n.Timestamp });
         inbox.HasOne(n => n.Recipient).WithMany().HasForeignKey(n => n.RecipientId).OnDelete(DeleteBehavior.Cascade);
+        var messages = model.Entity<NotificationMessage>();
+        messages.HasIndex(m => new { m.RecipientId, m.CreatedAtUtc });
+        messages.HasOne(m => m.Recipient).WithMany().HasForeignKey(m => m.RecipientId).OnDelete(DeleteBehavior.Cascade);
     }
 }

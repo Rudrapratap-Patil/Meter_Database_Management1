@@ -84,7 +84,8 @@
         </select>
         <select name="status" class="input-control">
             <option value="">All statuses</option>
-            <option value="Pending" selected="@(status == "Pending")">Pending</option>
+            <option value="Open" selected="@(status == "Open" || status == "Pending")">Open</option>
+            <option value="Acknowledged" selected="@(status == "Acknowledged")">Acknowledged</option>
             <option value="Resolved" selected="@(status == "Resolved")">Resolved</option>
         </select>
         <select name="sortBy" class="input-control">
@@ -108,17 +109,29 @@
     {
         <div style="overflow-x:auto">
             <table class="data-table">
-                <thead><tr><th>Timestamp (UTC)</th><th>Zone</th><th>Type</th><th>Severity</th><th>Status</th><th>Message</th></tr></thead>
+                <thead><tr><th>Timestamp (UTC)</th><th>Zone</th><th>Meter</th><th>Rule</th><th>Severity</th><th>Status</th><th>Message</th><th>Action</th></tr></thead>
                 <tbody>
                 @foreach (var a in Model.Items)
                 {
                     <tr>
                         <td>@a.Timestamp.ToString("yyyy-MM-dd HH:mm")</td>
                         <td>@a.ZoneName</td>
-                        <td><b>@a.Type</b></td>
+                        <td>@a.MeterId</td>
+                        <td>@a.Rule</td>
                         <td><span class="status-pill @a.Severity.ToLowerInvariant()">@a.Severity</span></td>
                         <td><span class="status-pill @a.Status.ToLowerInvariant()">@a.Status</span></td>
-                        <td>@a.Message</td>
+                        <td>@a.Message@if (!string.IsNullOrWhiteSpace(a.Note)) { <div class="muted">Note: @a.Note</div> }</td>
+                        <td>
+                            @if (role == "zone" && a.Status != "Resolved")
+                            {
+                                <form method="post" action="/zone/alerts/@a.Id/status" class="inline-form">
+                                    @Html.AntiForgeryToken()
+                                    <input type="text" name="note" maxlength="250" placeholder="Note (optional)" />
+                                    @if (a.Status != "Acknowledged") { <button class="btn-sm" name="status" value="Acknowledged">Acknowledge</button> }
+                                    <button class="btn-sm" name="status" value="Resolved">Resolve</button>
+                                </form>
+                            }
+                        </td>
                     </tr>
                 }
                 </tbody>

@@ -163,7 +163,7 @@ window.mdmsCharts = ({ labels, values, secondaryLabels, secondaryValues, zoneLab
 
     const donut = document.getElementById('statusChart');
     if (donut) {
-        new Chart(donut, {
+        window.mdmsStatusChartInstance = new Chart(donut, {
             type: 'doughnut',
             data: {
                 labels: secondaryLabels,
@@ -180,7 +180,7 @@ window.mdmsCharts = ({ labels, values, secondaryLabels, secondaryValues, zoneLab
 
     const zoneCanvas = document.getElementById('zoneComparisonDashChart');
     if (zoneCanvas && Array.isArray(zoneLabels) && zoneLabels.length > 0) {
-        new Chart(zoneCanvas, {
+        window.mdmsZoneChartInstance = new Chart(zoneCanvas, {
             type: 'bar',
             data: {
                 labels: zoneLabels,

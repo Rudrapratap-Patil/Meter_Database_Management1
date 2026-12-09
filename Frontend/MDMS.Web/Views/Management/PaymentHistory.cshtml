@@ -1,0 +1,9 @@
+@model IReadOnlyList<PaymentItemVm>
+@{ ViewData["Title"] = "Payment history"; }
+<div class="page-heading"><div><div class="eyebrow">BILLING</div><h1>Payment history</h1><p class="muted">Recorded attempts and completed payments.</p></div><a class="btn-sm" href="/user/bills">Back to bills</a></div>
+<section class="panel">
+ @if (Model.Count == 0) { <div class="empty-state"><b>No payments yet</b><p>Completed and failed payment attempts will appear here.</p></div> }
+ else { <div style="overflow-x:auto"><table class="data-table"><thead><tr><th>When (UTC)</th><th>Bill</th><th>Amount</th><th>Method</th><th>Status</th><th>Transaction</th><th>Receipt</th></tr></thead><tbody>
+ @foreach (var payment in Model) { <tr><td>@payment.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td><td><a href="/user/bills/@payment.BillId">#@payment.BillId</a></td><td>₹ @payment.Amount.ToString("N2")</td><td>@payment.Method</td><td>@payment.Status</td><td>@payment.TransactionId</td><td>@if (payment.Status == "Succeeded") { <a href="/user/payments/@payment.Id/receipt">Download PDF</a> }</td></tr> }
+ </tbody></table></div> }
+</section>

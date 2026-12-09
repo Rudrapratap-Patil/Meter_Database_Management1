@@ -1,0 +1,33 @@
+@model PaymentFormVm
+@{
+    ViewData["Title"] = "Pay bill";
+    var amountDue = Model.AmountDue;
+}
+<div class="page-heading">
+    <div><div class="eyebrow">PAYMENT</div><h1>Pay bill #@Model.Bill.Id</h1><p class="muted">@Model.Bill.Month.ToString("yyyy-MM") · due @Model.Bill.DueDate.ToString("yyyy-MM-dd")</p></div>
+    <a class="btn-sm" href="/user/bills/@Model.Bill.Id">Back to bill</a>
+</div>
+<section class="panel" style="max-width:620px">
+    <h3>Amount due</h3>
+    <div class="metric-value">₹ @amountDue.ToString("N2")</div>
+    @if (Model.Bill.LateFee > 0) { <p class="muted">Includes late fee of ₹ @Model.Bill.LateFee.ToString("N2").</p> }
+    <p class="muted">This is a simulated payment flow. Do not enter real card or banking details.</p>
+    <form method="post" action="/user/bills/@Model.Bill.Id/pay" id="payment-form">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="IdempotencyKey" value="@Model.IdempotencyKey" />
+        <label for="Method">Payment method</label>
+        <select class="input-control" id="Method" name="Method" required>
+            <option value="UPI">UPI</option><option value="Card">Card</option><option value="NetBanking">Net banking</option>
+        </select>
+        <button class="btn-sm primary" type="submit" id="pay-button">Pay ₹ @amountDue.ToString("N2")</button>
+        <span id="pay-progress" hidden>Processing payment…</span>
+    </form>
+</section>
+<script>
+  document.getElementById('payment-form')?.addEventListener('submit', () => {
+    const button = document.getElementById('pay-button');
+    if (button) { button.disabled = true; button.textContent = 'Processing…'; }
+    const progress = document.getElementById('pay-progress');
+    if (progress) progress.hidden = false;
+  });
+</script>

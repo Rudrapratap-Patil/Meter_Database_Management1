@@ -30,7 +30,26 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ChangedByUserId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<int?>("MeterId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("Rule")
                         .IsRequired()
                         .HasMaxLength(250)
                         .HasColumnType("character varying(250)");
@@ -58,11 +77,19 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ChangedByUserId");
+
+                    b.HasIndex("MeterId", "Rule")
+                        .IsUnique()
+                        .HasFilter("\"MeterId\" IS NOT NULL AND \"Status\" <> 'Resolved'");
+
                     b.HasIndex("ZoneId", "Timestamp");
+
+                    b.HasIndex("MeterId", "Rule", "Status");
 
                     b.ToTable("Alerts", t =>
                         {
-                            t.HasCheckConstraint("CK_Alerts_State", "\"Severity\" IN ('Info','Warning','Critical') AND \"Status\" IN ('Pending','Resolved')");
+                            t.HasCheckConstraint("CK_Alerts_State", "\"Severity\" IN ('Info','Warning','Critical') AND \"Status\" IN ('Pending','Open','Acknowledged','Resolved')");
                         });
                 });
 
@@ -132,6 +159,30 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
                     b.Property<DateOnly>("DueDate")
                         .HasColumnType("date");
 
+                    b.Property<decimal>("ElectricityTax")
+                        .HasPrecision(16, 4)
+                        .HasColumnType("numeric(16,4)");
+
+                    b.Property<decimal>("EnergyCharge")
+                        .HasPrecision(16, 4)
+                        .HasColumnType("numeric(16,4)");
+
+                    b.Property<decimal>("FixedCharge")
+                        .HasPrecision(16, 4)
+                        .HasColumnType("numeric(16,4)");
+
+                    b.Property<DateTime>("GeneratedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<decimal>("LateFee")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<int?>("MeterId")
+                        .HasColumnType("integer");
+
                     b.Property<DateOnly>("Month")
                         .HasColumnType("date");
 
@@ -145,16 +196,18 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("MeterId");
+
                     b.HasIndex("CustomerId", "CustomerRole");
 
-                    b.HasIndex("CustomerId", "Month")
+                    b.HasIndex("CustomerId", "MeterId", "Month")
                         .IsUnique();
 
                     b.ToTable("Bills", t =>
                         {
                             t.HasCheckConstraint("CK_Bills_CustomerRole", "\"CustomerRole\" = 'Customer'");
 
-                            t.HasCheckConstraint("CK_Bills_Statement", "\"Amount\" >= 0 AND extract(day from \"Month\") = 1 AND \"DueDate\" >= \"Month\" AND ((\"Status\" = 'Paid' AND \"PaidOn\" >= \"Month\" AND \"PaidOn\" IS NOT NULL) OR (\"Status\" IN ('Pending', 'Overdue') AND \"PaidOn\" IS NULL))");
+                            t.HasCheckConstraint("CK_Bills_Statement", "\"Amount\" >= 0 AND \"EnergyCharge\" >= 0 AND \"FixedCharge\" >= 0 AND \"ElectricityTax\" >= 0 AND \"LateFee\" >= 0 AND extract(day from \"Month\") = 1 AND \"DueDate\" >= \"Month\" AND ((\"Status\" = 'Paid' AND \"PaidOn\" >= \"Month\" AND \"PaidOn\" IS NOT NULL) OR (\"Status\" IN ('Pending', 'Overdue') AND \"PaidOn\" IS NULL))");
                         });
                 });
 
@@ -443,6 +496,107 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MDMS.Domain.Entities.NotificationMessage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RecipientId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Sent")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientId", "CreatedAtUtc");
+
+                    b.ToTable("NotificationMessages");
+                });
+
+            modelBuilder.Entity("MDMS.Domain.Entities.Payment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<int>("BillId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("TransactionId")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BillId")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Succeeded'");
+
+                    b.HasIndex("TransactionId")
+                        .IsUnique();
+
+                    b.HasIndex("BillId", "CreatedAtUtc");
+
+                    b.HasIndex("BillId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("Payments", t =>
+                        {
+                            t.HasCheckConstraint("CK_Payments_State", "\"Amount\" > 0 AND \"Method\" IN ('UPI','Card','NetBanking') AND \"Status\" IN ('Pending','Succeeded','Failed')");
+                        });
+                });
+
             modelBuilder.Entity("MDMS.Domain.Entities.User", b =>
                 {
                     b.Property<int>("Id")
@@ -516,6 +670,20 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasDefaultValue("InApp");
+
+                    b.Property<string>("DeliveryStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasDefaultValue("NotApplicable");
 
                     b.Property<bool>("IsRead")
                         .HasColumnType("boolean");
@@ -856,11 +1024,23 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
 
             modelBuilder.Entity("MDMS.Domain.Entities.Alert", b =>
                 {
+                    b.HasOne("MDMS.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("MDMS.Domain.Entities.Meter", "Meter")
+                        .WithMany()
+                        .HasForeignKey("MeterId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("MDMS.Domain.Entities.Zone", "Zone")
                         .WithMany()
                         .HasForeignKey("ZoneId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Meter");
 
                     b.Navigation("Zone");
                 });
@@ -878,6 +1058,11 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
 
             modelBuilder.Entity("MDMS.Domain.Entities.Bill", b =>
                 {
+                    b.HasOne("MDMS.Domain.Entities.Meter", "Meter")
+                        .WithMany()
+                        .HasForeignKey("MeterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("MDMS.Domain.Entities.User", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId", "CustomerRole")
@@ -886,6 +1071,8 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+
+                    b.Navigation("Meter");
                 });
 
             modelBuilder.Entity("MDMS.Domain.Entities.BillDay", b =>
@@ -943,6 +1130,28 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("MDMS.Domain.Entities.NotificationMessage", b =>
+                {
+                    b.HasOne("MDMS.Domain.Entities.User", "Recipient")
+                        .WithMany()
+                        .HasForeignKey("RecipientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Recipient");
+                });
+
+            modelBuilder.Entity("MDMS.Domain.Entities.Payment", b =>
+                {
+                    b.HasOne("MDMS.Domain.Entities.Bill", "Bill")
+                        .WithMany("Payments")
+                        .HasForeignKey("BillId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Bill");
                 });
 
             modelBuilder.Entity("MDMS.Domain.Entities.User", b =>
@@ -1043,6 +1252,8 @@ namespace MDMS.Infrastructure.PostgreSql.Migrations
             modelBuilder.Entity("MDMS.Domain.Entities.Bill", b =>
                 {
                     b.Navigation("Days");
+
+                    b.Navigation("Payments");
                 });
 
             modelBuilder.Entity("MDMS.Domain.Entities.Meter", b =>

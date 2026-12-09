@@ -27,19 +27,47 @@ public sealed partial class AnalyticsQueries(ApplicationDbContext db) : IAnalyti
         return latest.HasValue ? DateOnly.FromDateTime(latest.Value) : Today;
     }
 
-    private sealed record Aggregate(DateTime Date, int Hour, decimal Kwh);
+    private sealed record Aggregate(int MeterId, DateTime Date, int Hour, decimal Kwh);
+    private sealed record MeterDayUsage(int MeterId, int ZoneId, DateTime Date, decimal Consumption);
+
+    private static async Task<List<MeterDayUsage>> DailyTotalsAsync(
+        IQueryable<MeterReading> readings, DateTime from, DateTime to, CancellationToken ct)
+    {
+        var range = readings.Where(r => r.Timestamp >= from && r.Timestamp < to);
+        var daily = await range.Where(r => r.Interval == "Daily")
+            .GroupBy(r => new { r.MeterId, ZoneId = r.Meter.Owner.ZoneId!.Value, Date = r.Timestamp.Date })
+            .Select(g => new MeterDayUsage(g.Key.MeterId, g.Key.ZoneId, g.Key.Date, g.Sum(r => r.Consumption)))
+            .ToListAsync(ct);
+        var dailyMeters = daily.Select(x => (x.MeterId, x.Date)).ToHashSet();
+        var hourly = await range.Where(r => r.Interval == "Hourly")
+            .GroupBy(r => new { r.MeterId, ZoneId = r.Meter.Owner.ZoneId!.Value, Date = r.Timestamp.Date })
+            .Select(g => new MeterDayUsage(g.Key.MeterId, g.Key.ZoneId, g.Key.Date, g.Sum(r => r.Consumption)))
+            .ToListAsync(ct);
+        return daily.Concat(hourly.Where(x => !dailyMeters.Contains((x.MeterId, x.Date)))).ToList();
+    }
 
     // A daily snapshot and its hourly intervals describe the same energy. Select one resolution per chart.
     private static async Task<UsageSeriesDto> SeriesAsync(IQueryable<MeterReading> readings, UsageWindow window, CancellationToken ct)
     {
-        string interval = window.IsHourly ? "Hourly" : "Daily";
-        var readingsInWindow = readings.Where(r => r.Interval == interval && r.Timestamp >= window.StartUtc &&
-            r.Timestamp < window.EndExclusiveUtc);
-        var aggregates = window.IsHourly
-            ? await readingsInWindow.GroupBy(r => new { r.Timestamp.Date, r.Timestamp.Hour })
-                .Select(g => new Aggregate(g.Key.Date, g.Key.Hour, g.Sum(r => r.Consumption))).ToListAsync(ct)
-            : await readingsInWindow.GroupBy(r => r.Timestamp.Date)
-                .Select(g => new Aggregate(g.Key, 0, g.Sum(r => r.Consumption))).ToListAsync(ct);
+        var readingsInWindow = readings.Where(r => r.Timestamp >= window.StartUtc && r.Timestamp < window.EndExclusiveUtc);
+        List<Aggregate> aggregates;
+        if (window.IsHourly)
+        {
+            aggregates = await readingsInWindow.Where(r => r.Interval == "Hourly")
+                .GroupBy(r => new { r.MeterId, r.Timestamp.Date, r.Timestamp.Hour })
+                .Select(g => new Aggregate(g.Key.MeterId, g.Key.Date, g.Key.Hour, g.Sum(r => r.Consumption))).ToListAsync(ct);
+        }
+        else
+        {
+            var daily = await readingsInWindow.Where(r => r.Interval == "Daily")
+                .GroupBy(r => new { r.MeterId, r.Timestamp.Date })
+                .Select(g => new Aggregate(g.Key.MeterId, g.Key.Date, 0, g.Sum(r => r.Consumption))).ToListAsync(ct);
+            var dailyDates = daily.Select(a => (a.MeterId, a.Date)).ToHashSet();
+            var hourly = await readingsInWindow.Where(r => r.Interval == "Hourly")
+                .GroupBy(r => new { r.MeterId, r.Timestamp.Date })
+                .Select(g => new Aggregate(g.Key.MeterId, g.Key.Date, 0, g.Sum(r => r.Consumption))).ToListAsync(ct);
+            aggregates = daily.Concat(hourly.Where(a => !dailyDates.Contains((a.MeterId, a.Date)))).ToList();
+        }
         var values = aggregates.GroupBy(a => window.Slot(a.Date, a.Hour))
             .ToDictionary(g => g.Key, g => g.Sum(a => a.Kwh));
         return window.Series(values);

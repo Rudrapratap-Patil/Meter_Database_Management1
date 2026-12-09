@@ -13,10 +13,11 @@
 }
 <div class="page-heading">
     <div>
-        <div class="eyebrow">@role.ToUpperInvariant() / BILLS (READ-ONLY)</div>
+        <div class="eyebrow">@role.ToUpperInvariant() / BILLS</div>
         <h1>Bills &amp; Statements</h1>
-        <p class="muted">Persisted Phase 1/2 billing statements and daily breakdowns. (@Model.TotalCount total)</p>
+        <p class="muted">Statements, billing status and daily breakdowns. (@Model.TotalCount total)</p>
     </div>
+    @if (role == "end-user") { <a class="btn-sm" href="/user/payments">Payment history</a> }
 </div>
 
 @if (ViewBag.Error is string err)

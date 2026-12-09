@@ -1,3 +1,4 @@
+
 using MDMS.Domain.Entities;
 using MDMS.Infrastructure.PostgreSql;
 using Microsoft.AspNetCore.Identity;
@@ -9,6 +10,15 @@ public static class IdentityDevelopmentSeeder
 {
     public static async Task SeedAsync(IServiceProvider services, IConfiguration configuration)
     {
+        var environment = configuration["ASPNETCORE_ENVIRONMENT"]
+            ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+
+        if (!string.Equals(environment, "Development", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Identity development seeding is only allowed in Development.");
+
+        var password = configuration["Development:SeedPassword"]
+            ?? throw new InvalidOperationException("Configure Development:SeedPassword.");
+
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<int>>>();
@@ -17,10 +27,14 @@ public static class IdentityDevelopmentSeeder
         foreach (var role in new[] { "EnterpriseAdmin", "ZoneAdmin", "Customer" })
         {
             if (!await roles.RoleExistsAsync(role))
-                await roles.CreateAsync(new IdentityRole<int>(role));
+            {
+                var result = await roles.CreateAsync(new IdentityRole<int>(role));
+                if (!result.Succeeded)
+                    throw new InvalidOperationException(
+                        $"Could not create role {role}: {string.Join("; ", result.Errors.Select(e => e.Description))}");
+            }
         }
 
-        var password = configuration["Development:SeedPassword"] ?? "ChangeMe!2026";
         var coordinates = new Dictionary<string, (double Lat, double Lon)>
         {
             ["North Delhi"] = (28.6800, 77.2200),
@@ -32,18 +46,22 @@ public static class IdentityDevelopmentSeeder
         var zones = await db.Zones.AsTracking().ToListAsync();
         foreach (var zone in zones)
         {
-            if (coordinates.TryGetValue(zone.Name, out var point) && (zone.Latitude is null || zone.Longitude is null))
+            if (coordinates.TryGetValue(zone.Name, out var point) &&
+                (zone.Latitude is null || zone.Longitude is null))
             {
                 zone.Latitude = point.Lat;
                 zone.Longitude = point.Lon;
             }
         }
+
         await db.SaveChangesAsync();
 
         var profiles = await db.Profiles.AsTracking().OrderBy(p => p.Id).ToListAsync();
+
         foreach (var profile in profiles)
         {
             var account = await users.FindByEmailAsync(profile.Email);
+
             if (account is null)
             {
                 account = new IdentityUser<int>
@@ -53,28 +71,49 @@ public static class IdentityDevelopmentSeeder
                     EmailConfirmed = true,
                     LockoutEnabled = true
                 };
+
                 var result = await users.CreateAsync(account, password);
                 if (!result.Succeeded)
-                    throw new InvalidOperationException($"Could not provision development account {profile.Email}: {string.Join("; ", result.Errors.Select(e => e.Description))}");
+                    throw new InvalidOperationException(
+                        $"Could not provision development account {profile.Email}: {string.Join("; ", result.Errors.Select(e => e.Description))}");
             }
 
             profile.IdentityUserId = account.Id;
 
             var existingRoles = await users.GetRolesAsync(account);
             foreach (var oldRole in existingRoles.Where(r => r != profile.Role))
-                await users.RemoveFromRoleAsync(account, oldRole);
+            {
+                var result = await users.RemoveFromRoleAsync(account, oldRole);
+                if (!result.Succeeded)
+                    throw new InvalidOperationException(
+                        $"Could not remove role {oldRole} from {profile.Email}: {string.Join("; ", result.Errors.Select(e => e.Description))}");
+            }
+
             if (!await users.IsInRoleAsync(account, profile.Role))
-                await users.AddToRoleAsync(account, profile.Role);
+            {
+                var result = await users.AddToRoleAsync(account, profile.Role);
+                if (!result.Succeeded)
+                    throw new InvalidOperationException(
+                        $"Could not assign role {profile.Role} to {profile.Email}: {string.Join("; ", result.Errors.Select(e => e.Description))}");
+            }
 
             account.LockoutEnd = profile.IsActive ? null : DateTimeOffset.MaxValue;
-            await users.UpdateAsync(account);
+
+            var updateResult = await users.UpdateAsync(account);
+            if (!updateResult.Succeeded)
+                throw new InvalidOperationException(
+                    $"Could not update development account {profile.Email}: {string.Join("; ", updateResult.Errors.Select(e => e.Description))}");
         }
+
         await db.SaveChangesAsync();
 
         if (!await db.UserInboxNotifications.AnyAsync())
         {
             var now = DateTime.UtcNow;
-            var enterpriseAdmins = profiles.Where(p => p.Role == "EnterpriseAdmin" && p.IsActive).ToList();
+            var enterpriseAdmins = profiles
+                .Where(p => p.Role == "EnterpriseAdmin" && p.IsActive)
+                .ToList();
+
             foreach (var admin in enterpriseAdmins)
             {
                 db.UserInboxNotifications.AddRange(
@@ -98,10 +137,15 @@ public static class IdentityDevelopmentSeeder
                     });
             }
 
-            var zoneAdmins = profiles.Where(p => p.Role == "ZoneAdmin" && p.IsActive).ToList();
+            var zoneAdmins = profiles
+                .Where(p => p.Role == "ZoneAdmin" && p.IsActive)
+                .ToList();
+
             foreach (var zAdmin in zoneAdmins)
             {
-                var zoneName = zones.FirstOrDefault(z => z.Id == zAdmin.ZoneId)?.Name ?? $"Zone {zAdmin.ZoneId}";
+                var zoneName = zones.FirstOrDefault(z => z.Id == zAdmin.ZoneId)?.Name
+                    ?? $"Zone {zAdmin.ZoneId}";
+
                 db.UserInboxNotifications.AddRange(
                     new UserInboxNotification
                     {

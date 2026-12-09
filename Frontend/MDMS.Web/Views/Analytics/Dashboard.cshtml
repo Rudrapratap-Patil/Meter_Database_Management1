@@ -39,7 +39,7 @@
                 <span>@Model.MetricLabels[i]</span>
                 <span class="metric-icon icon-@i">@(new[] { "◉", "▤", "⚑", "♙" }[i % 4])</span>
             </div>
-            <div class="metric-value">@Model.MetricValues[i]</div>
+            <div class="metric-value" data-live-metric="@i">@Model.MetricValues[i]</div>
             <div class="metric-hint"><span class="hint-dot"></span>@Model.MetricHints[i]</div>
         </article>
     }
@@ -69,7 +69,7 @@
         <div class="chart-wrap"><canvas id="consumptionChart"></canvas></div>
         <div class="chart-foot">
             <span><i class="legend-dot"></i> Consumption (kWh)</span>
-            <span class="muted">Last synced: @Model.UpdatedAt</span>
+            <span class="muted">Last synced: <span id="last-synced">@Model.UpdatedAt</span></span>
         </div>
     </article>
 
@@ -178,6 +178,41 @@ const secondaryValues = @Html.Raw(JsonSerializer.Serialize(Model.SecondaryValues
 const zoneLabels = @Html.Raw(JsonSerializer.Serialize(Model.ZoneLabels));
 const zoneValues = @Html.Raw(JsonSerializer.Serialize(Model.ZoneValues));
 window.mdmsCharts({ labels: chartLabels, values: chartValues, secondaryLabels, secondaryValues, zoneLabels, zoneValues });
+let dashboardPoll;
+const refreshDashboard = async () => {
+    if (document.hidden) return;
+    try {
+        const response = await fetch(`/analytics/live?period=${encodeURIComponent(@Html.Raw(JsonSerializer.Serialize(Model.Period)))}`, { headers: { 'Accept': 'application/json' } });
+        if (!response.ok) return;
+        const data = await response.json();
+        (data.metricValues || []).forEach((value, index) => {
+            const target = document.querySelector(`[data-live-metric="${index}"]`);
+            if (target) target.textContent = value;
+        });
+        if (window.mdmsChartInstance) {
+            window.mdmsChartInstance.data.labels = data.chartLabels || [];
+            window.mdmsChartInstance.data.datasets[0].data = data.chartValues || [];
+            window.mdmsChartInstance.update('none');
+        }
+        if (window.mdmsStatusChartInstance) {
+            window.mdmsStatusChartInstance.data.labels = data.secondaryLabels || [];
+            window.mdmsStatusChartInstance.data.datasets[0].data = data.secondaryValues || [];
+            window.mdmsStatusChartInstance.update('none');
+        }
+        if (window.mdmsZoneChartInstance) {
+            window.mdmsZoneChartInstance.data.labels = data.zoneLabels || [];
+            window.mdmsZoneChartInstance.data.datasets[0].data = data.zoneValues || [];
+            window.mdmsZoneChartInstance.update('none');
+        }
+        const synced = document.getElementById('last-synced');
+        if (synced) synced.textContent = data.updatedAt || new Date().toLocaleTimeString();
+    } catch { /* A later poll retries transient API failures. */ }
+};
+const startPolling = () => { if (!dashboardPoll) dashboardPoll = window.setInterval(refreshDashboard, 10000); };
+const stopPolling = () => { if (dashboardPoll) { window.clearInterval(dashboardPoll); dashboardPoll = undefined; } };
+document.addEventListener('visibilitychange', () => document.hidden ? stopPolling() : (refreshDashboard(), startPolling()));
+window.addEventListener('pagehide', stopPolling, { once: true });
+startPolling();
 @if (role is "enterprise" or "zone")
 {
     @:window.mdmsZoneMap('zoneMap', @Html.Raw(JsonSerializer.Serialize(googleKey)));
